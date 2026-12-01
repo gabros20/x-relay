@@ -786,6 +786,46 @@ describe('whoami', () => {
     expect(profile?.handle).toBe('myself');
   });
 
+  // Issue #7: X answers 404 (code 34) to a rejected transaction id, so a signer
+  // drift read as "not logged in". Refresh + retry like other requests, then fail loud.
+  test('a 404 (rejected transaction id) retries with a fresh signer, then reports it', async () => {
+    let txids = 0;
+    const engine = createEngine({
+      cookies,
+      client: fakeClientByOp({}),
+      sleep: async () => {},
+      fetchImpl: settingsFetch(404, { errors: [{ code: 34 }] }) as unknown as typeof fetch,
+      transaction: async () => {
+        txids += 1;
+        return `txid-${txids}`;
+      },
+    });
+    const error = await engine.whoami().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(EngineError);
+    expect((error as EngineError).code).toBe('NOT_FOUND');
+    expect((error as EngineError).message).toContain('transaction id');
+    expect(txids).toBe(3); // first try + MAX_NOTFOUND_RETRIES
+  });
+
+  test('a 404 that clears on retry resolves the handle', async () => {
+    let calls = 0;
+    const engine = createEngine({
+      cookies,
+      client: fakeClientByOp({
+        UserByScreenName: { _start: userByScreenNameResponse('9', 'myself') },
+      }),
+      sleep: async () => {},
+      fetchImpl: (async () => {
+        calls += 1;
+        return calls === 1
+          ? new Response('{}', { status: 404 })
+          : new Response(JSON.stringify({ screen_name: 'myself' }), { status: 200 });
+      }) as unknown as typeof fetch,
+      transaction: async () => 'fake-txid',
+    });
+    expect((await engine.whoami())?.handle).toBe('myself');
+  });
+
   test('returns null when X rejects the session (logged out)', async () => {
     const engine = createEngine({
       cookies,

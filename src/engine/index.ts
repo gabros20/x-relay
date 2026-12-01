@@ -975,9 +975,11 @@ export function createEngine(deps: EngineDeps): Engine {
   // The authenticated user's @handle, via the v1.1 settings endpoint. Memoized on
   // success only. null means X answered without a handle (logged out); a failure
   // before X answers (transaction-id bootstrap, network) throws, so callers don't
-  // misreport it as "not logged in".
+  // misreport it as "not logged in". X answers a rejected transaction id with a
+  // 404 (code 34), so a 404 refreshes the signer and retries like `callLane`, then
+  // throws NOT_FOUND rather than reading as logged out.
   let mePromise: Promise<string | null> | undefined;
-  async function fetchMe(): Promise<string | null> {
+  async function fetchMe(attempt = 0): Promise<string | null> {
     const path = '/1.1/account/settings.json';
     let res: Response;
     try {
@@ -992,6 +994,18 @@ export function createEngine(deps: EngineDeps): Engine {
       throw new EngineError(
         'FETCH_FAILED',
         typeof code === 'string' ? `${code}: ${message}` : message,
+      );
+    }
+    if (res.status === 404) {
+      if (attempt < MAX_NOTFOUND_RETRIES) {
+        await txn.refresh();
+        await sleep(RETRY_BACKOFF_MS * (attempt + 1));
+        return fetchMe(attempt + 1);
+      }
+      throw new EngineError(
+        'NOT_FOUND',
+        'account/settings returned 404: X rejected the transaction id (signer drift?), not the session',
+        404,
       );
     }
     if (!res.ok) return null;
