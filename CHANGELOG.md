@@ -1,3 +1,11 @@
+## [1.7.2](https://github.com/gabros20/x-relay/compare/v1.7.1...v1.7.2) (2026-12-01)
+
+
+### Bug Fixes
+
+* **engine:** retry whoami on 404, report signer rejection instead of logged-out ([ea4228a](https://github.com/gabros20/x-relay/commit/ea4228a6b65009065812252b2c0669c831c5892c)), closes [#7](https://github.com/gabros20/x-relay/issues/7)
+* **xctid:** select loading-x-anim frames by exact id ([6a4a8de](https://github.com/gabros20/x-relay/commit/6a4a8def4e4a3c7a80243b0c75a1a0fca583033c)), closes [#7](https://github.com/gabros20/x-relay/issues/7)
+
 ## [1.7.1](https://github.com/gabros20/x-relay/compare/v1.7.0...v1.7.1) (2026-11-04)
 
 
