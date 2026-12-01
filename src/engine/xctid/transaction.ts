@@ -5,9 +5,10 @@
 // Algorithm + constants: docs/ENGINE-RESEARCH.md §3.
 import { createHash } from 'node:crypto';
 import Cubic from './cubic.ts';
-import type { XDocument, XElement } from './dom.ts';
+import type { XDocument } from './dom.ts';
 import {
   AnimationFrameDataError,
+  AnimationFrameNotFoundError,
   ClientTransactionNotInitializedError,
   IndicesNotInitializedError,
   KeyByteIndicesExtractionError,
@@ -146,6 +147,38 @@ export async function assembleTransactionId(
   return Buffer.from(out).toString('base64').replace(/=/g, '');
 }
 
+/** Number of `loading-x-anim-<n>` frames the animation key picks from. */
+const ANIMATION_FRAME_COUNT = 4;
+
+/**
+ * The cubic-curve rows of one homepage loading animation frame: the
+ * `loading-x-anim-<frameIndex>` SVG's second path, split on `C`. The frame is
+ * picked by its exact id, not by position in a prefix match: since 2026-12 the
+ * shell also carries `loading-x-anim-css` (a style) and `loading-x-anim-svgs`
+ * (the frames' wrapper), which a prefix match counts as frames.
+ */
+export function animationRows(doc: XDocument, frameIndex: number): number[][] {
+  const frameId = `loading-x-anim-${frameIndex}`;
+  const frame = doc.querySelector(`[id='${frameId}']`);
+  if (frame === null) {
+    const found = Array.from(doc.querySelectorAll("[id^='loading-x-anim']")).map(
+      (el) => el.getAttribute('id') ?? '',
+    );
+    throw new AnimationFrameNotFoundError(frameId, found);
+  }
+  const dAttr = frame.children[0]?.children[1]?.getAttribute('d') ?? null;
+  if (dAttr === null) {
+    throw new AnimationFrameDataError(0, `${frameId} has no animation path data.`);
+  }
+  return dAttr
+    .substring(9)
+    .split('C')
+    .map((item) => {
+      const cleaned = item.replace(/[^\d]+/g, ' ').trim();
+      return cleaned === '' ? [] : cleaned.split(/\s+/).map((str) => Number.parseInt(str, 10));
+    });
+}
+
 /** Generates the x-client-transaction-id header value for X GraphQL requests. */
 export class ClientTransaction {
   private homePageDocument: XDocument;
@@ -230,28 +263,6 @@ export class ClientTransaction {
     return content;
   }
 
-  private getFrames(): XElement[] {
-    return Array.from(this.homePageDocument.querySelectorAll("[id^='loading-x-anim']"));
-  }
-
-  private get2dArray(keyBytes: number[]): number[][] {
-    const frames = this.getFrames();
-    if (!frames.length) return [[]];
-
-    const frame = frames[(keyBytes[5] ?? 0) % 4];
-    const firstChild = frame?.children[0];
-    const targetChild = firstChild?.children[1];
-    const dAttr = targetChild?.getAttribute('d') ?? null;
-    if (dAttr === null) return [];
-
-    const items = dAttr.substring(9).split('C');
-    return items.map((item) => {
-      const cleaned = item.replace(/[^\d]+/g, ' ').trim();
-      const parts = cleaned === '' ? [] : cleaned.split(/\s+/);
-      return parts.map((str) => Number.parseInt(str, 10));
-    });
-  }
-
   private solve(value: number, minVal: number, maxVal: number, rounding: boolean): number {
     const result = (value * (maxVal - minVal)) / 255 + minVal;
     return rounding ? Math.floor(result) : Math.round(result * 100) / 100;
@@ -293,9 +304,15 @@ export class ClientTransaction {
     let frameTime = this.keyByteIndices.reduce((acc, idx) => acc * ((keyBytes[idx] ?? 0) % 16), 1);
     frameTime = Math.round(frameTime / 10) * 10;
 
-    const arr = this.get2dArray(keyBytes);
-    const frameRow = arr[rowIndex];
-    if (!frameRow) throw new AnimationFrameDataError(rowIndex);
+    const frameIndex = (keyBytes[5] ?? 0) % ANIMATION_FRAME_COUNT;
+    const rows = animationRows(this.homePageDocument, frameIndex);
+    const frameRow = rows[rowIndex];
+    if (!frameRow) {
+      throw new AnimationFrameDataError(
+        rowIndex,
+        `loading-x-anim-${frameIndex} has only ${rows.length} rows.`,
+      );
+    }
 
     return this.animate(frameRow, frameTime / totalTime);
   }

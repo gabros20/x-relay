@@ -67,6 +67,9 @@ const BOOTSTRAP_ROUND_DELAY_MS = [400, 1200] as const;
 export const X_WEB_ENTRY_REGEX =
   /https:\/\/abs\.twimg\.com\/x-web\/[^"'`\s]*entry-client[^"'`\s]*\.js/;
 
+/** A numbered loading-animation frame id (`loading-x-anim-0`), not the `-css`/`-svgs` decoys. */
+const LOADING_FRAME_REGEX = /\bid=["']?loading-x-anim-\d/;
+
 /**
  * Whether a shell can bootstrap the generator: either the legacy runtime, or an
  * x-web shell carrying all three of the key, the animation frames and the entry
@@ -76,7 +79,7 @@ export function isUsableShell(html: string): boolean {
   if (html.includes(ON_DEMAND_MARKER)) return true;
   return (
     html.includes('twitter-site-verification') &&
-    html.includes('loading-x-anim') &&
+    LOADING_FRAME_REGEX.test(html) &&
     X_WEB_ENTRY_REGEX.test(html)
   );
 }

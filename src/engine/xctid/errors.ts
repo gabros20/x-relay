@@ -68,13 +68,24 @@ export class IndicesNotInitializedError extends ClientTransactionError {
   }
 }
 
+export class AnimationFrameNotFoundError extends ClientTransactionInitializationError {
+  readonly frameId: string;
+  constructor(frameId: string, foundIds: string[]) {
+    const found = foundIds.length ? foundIds.join(', ') : 'none';
+    super(
+      `No ${frameId} frame in the homepage document (loading-x-anim ids found: ${found}). The homepage animation markup may have changed.`,
+      { code: 'ANIMATION_FRAME_NOT_FOUND_ERROR' },
+    );
+    this.frameId = frameId;
+  }
+}
+
 export class AnimationFrameDataError extends ClientTransactionInitializationError {
   readonly rowIndex: number;
-  constructor(rowIndex: number) {
-    super(
-      `Unable to build animation data for row ${rowIndex}. The homepage animation markup may have changed.`,
-      { code: 'ANIMATION_FRAME_DATA_ERROR' },
-    );
+  constructor(rowIndex: number, detail = 'The homepage animation markup may have changed.') {
+    super(`Unable to build animation data for row ${rowIndex}: ${detail}`, {
+      code: 'ANIMATION_FRAME_DATA_ERROR',
+    });
     this.rowIndex = rowIndex;
   }
 }

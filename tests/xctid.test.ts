@@ -1,11 +1,21 @@
 import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
+import { parseHTML } from 'linkedom';
 import Cubic from '../src/engine/xctid/cubic.ts';
-import { InterpolationInputError } from '../src/engine/xctid/errors.ts';
+import type { XDocument } from '../src/engine/xctid/dom.ts';
+import {
+  AnimationFrameDataError,
+  AnimationFrameNotFoundError,
+  InterpolationInputError,
+} from '../src/engine/xctid/errors.ts';
 import { interpolate } from '../src/engine/xctid/interpolate.ts';
 import { convertRotationToMatrix } from '../src/engine/xctid/rotation.ts';
-import { assembleTransactionId, resolveSignChunkUrl } from '../src/engine/xctid/transaction.ts';
-import { floatToHex, handleXMigration, isOdd } from '../src/engine/xctid/utils.ts';
+import {
+  animationRows,
+  assembleTransactionId,
+  resolveSignChunkUrl,
+} from '../src/engine/xctid/transaction.ts';
+import { floatToHex, handleXMigration, isOdd, isUsableShell } from '../src/engine/xctid/utils.ts';
 
 describe('isOdd', () => {
   test('odd -> -1, even -> 0', () => {
@@ -315,5 +325,83 @@ describe('resolveSignChunkUrl', () => {
       }),
     );
     expect(url).toBeNull();
+  });
+});
+
+// Issue #7 (2026-12): X's shell now also carries `<style id="loading-x-anim-css">`
+// and a `<div id="loading-x-anim-svgs">` wrapper ahead of the four SVG frames, so a
+// prefix match yielded six elements and `frames[keyBytes[5] % 4]` landed on the
+// style/wrapper (throw) or on the wrong frame (bad key → silent 404s).
+describe('animationRows', () => {
+  const X_LOGO = 'M18.244 2.25h3.308l-7.227 8.26z';
+  const frameSvg = (n: number, d: string) =>
+    `<svg viewBox="0 0 24 24" id="loading-x-anim-${n}"><g><path d="${X_LOGO}" /><path d="${d}" /></g></svg>`;
+  const ANIM_D = [
+    'M 10,30 C 0,1 2,3 4,5 h 6 s 7,8 9,10 C 11,12 13,14 15,16',
+    'M 10,30 C 100,101 h 102',
+    'M 10,30 C 200,201 h 202 C 203,204',
+    'M 10,30 C 30,31 h 32',
+  ];
+  const doc = (body: string, head = ''): XDocument =>
+    parseHTML(`<html><head>${head}</head><body>${body}</body></html>`).window
+      .document as unknown as XDocument;
+  const decoyCss = '<style id="loading-x-anim-css">.r-1o6y9o{position:absolute}</style>';
+  const current = doc(
+    `<div id="loading-x-anim-svgs">${ANIM_D.map((d, n) => frameSvg(n, d)).join('')}</div>`,
+    decoyCss,
+  );
+
+  test('picks the frame by its numbered id, ignoring the css + wrapper decoys', () => {
+    expect(animationRows(current, 0)).toEqual([
+      [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+      [11, 12, 13, 14, 15, 16],
+    ]);
+    expect(animationRows(current, 1)).toEqual([[100, 101, 102]]);
+    expect(animationRows(current, 2)).toEqual([
+      [200, 201, 202],
+      [203, 204],
+    ]);
+  });
+
+  test('still reads the legacy markup (four bare frames)', () => {
+    const legacy = doc(ANIM_D.map((d, n) => frameSvg(n, d)).join(''));
+    expect(animationRows(legacy, 3)).toEqual([[30, 31, 32]]);
+  });
+
+  test('names the missing frame instead of reporting a row index', () => {
+    const noFrames = doc('<div id="loading-x-anim-svgs"></div>', decoyCss);
+    const error = (() => {
+      try {
+        animationRows(noFrames, 2);
+      } catch (e) {
+        return e;
+      }
+    })();
+    expect(error).toBeInstanceOf(AnimationFrameNotFoundError);
+    expect((error as Error).message).toContain('loading-x-anim-2');
+    expect((error as Error).message).toContain('loading-x-anim-css');
+  });
+
+  test('reports a frame without animation path data', () => {
+    const bare = doc('<svg id="loading-x-anim-1"><g><path d="M0 0" /></g></svg>');
+    expect(() => animationRows(bare, 1)).toThrow(AnimationFrameDataError);
+  });
+});
+
+describe('isUsableShell', () => {
+  const ENTRY_TAG =
+    '<script src="https://abs.twimg.com/x-web/x-web/entry-client-logged-out-Ab12.js"></script>';
+  const KEY = '<meta name="twitter-site-verification" content="k"/>';
+
+  test('an x-web shell with numbered frames is usable', () => {
+    expect(isUsableShell(`${KEY}${ENTRY_TAG}<svg id="loading-x-anim-0"></svg>`)).toBe(true);
+  });
+
+  test('the css/wrapper decoys alone do not count as frames', () => {
+    expect(
+      isUsableShell(
+        `${KEY}${ENTRY_TAG}<style id="loading-x-anim-css"></style><div id="loading-x-anim-svgs"></div>`,
+      ),
+    ).toBe(false);
   });
 });

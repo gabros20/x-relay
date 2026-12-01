@@ -2,6 +2,7 @@
 // Vendored + ported from Lqm1/x-client-transaction-id (MIT). See docs/ENGINE-RESEARCH.md §3.
 export {
   ClientTransaction,
+  animationRows,
   assembleTransactionId,
   default,
   resolveSignChunkUrl,

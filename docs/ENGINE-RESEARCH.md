@@ -124,7 +124,10 @@ Copy `transaction.ts cubic.ts interpolate.ts rotation.ts utils.ts errors.ts` int
    `keyByteIndices`.
 5. Compute `animationKey` from `<div id="loading-x-anim-{keyBytes[5]%4}">` SVG `<path d>`: split on `C`, parse
    number grid, pick `arr[rowIndex]`, run cubic-bezier (`Cubic.getValue`) + `interpolate` + rotation→matrix,
-   hex-encode color+matrix bytes, strip `.`/`-`.
+   hex-encode color+matrix bytes, strip `.`/`-`. Select the frame by its **exact id**: since 2026-12 the shell
+   also carries `<style id="loading-x-anim-css">` and a `<div id="loading-x-anim-svgs">` wrapper, so a
+   `[id^='loading-x-anim']` prefix match returns six elements and positional indexing picks the wrong one
+   (issue #7). A rejected transaction id surfaces as HTTP 404 (code 34), even on `1.1/account/settings.json`.
 
 **Per-request** (cheap, stateless given cached key/animationKey):
 ```
